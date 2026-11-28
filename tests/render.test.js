@@ -2,14 +2,13 @@
 // clock-relative activity, and sanitization. Every case renders through renderLines.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { renderLines } from '../dist/render/index.js';
-import { mergeConfig } from '../dist/config.js';
-import { setLanguage } from '../dist/i18n/index.js';
-import { textWidth } from '../dist/render/ansi.js';
+import { renderLines } from '../src/render/index.ts';
+import { mergeConfig } from '../src/config.ts';
+import { setLanguage } from '../src/i18n/index.ts';
+import { textWidth } from '../src/render/ansi.ts';
 
 const NOW = new Date(2026, 9, 1, 12, 0).getTime();
 const SECOND = 1000;
@@ -241,6 +240,13 @@ test('projectLineOrder moves keyed parts and keeps unlisted ones after them', ()
   assert.equal(lines(ctx({ stdin, config }))[0], 'hi │ ⏱️  5m │ my-project │ [Opus] │ auth-fix');
 });
 
+test('projectLineOrder keeps listed parts together around unkeyed ones (#877)', () => {
+  const config = compact({ projectLineOrder: ['model', 'duration', 'project'], display: { showDuration: true, showConfigCounts: true } });
+  const stdin = { cost: { total_duration_ms: 5 * MINUTE } };
+  const line = lines(ctx({ stdin, config, claudeMdCount: 1 }))[0];
+  assert.ok(line.includes('⏱️  5m | my-project'), line);
+});
+
 const gitStatus = { branch: 'main', isDirty: true, ahead: 3, behind: 1, lineDiff: { added: 12, deleted: 4 }, fileStats: { modified: 2, added: 1, deleted: 1, untracked: 3, trackedFiles: [] } };
 const gitConfig = { gitStatus: { showAheadBehind: true, showFileStats: true, showWorktree: true, pushWarningThreshold: 2, pushCriticalThreshold: 3 } };
 
@@ -268,27 +274,19 @@ test('jj has its own toggle, a conflict marker, and no git-only details', () => 
   assert.equal(lines(ctx({ gitStatus: jj, config: { jjStatus: { enabled: true, showConflicts: false, showDirty: false } } }))[0], '[Opus] │ my-project jj:(main)');
 });
 
-test('the git files line lists the newest files first and hides below 60 columns', () => {
-  const cwd = mkdtempSync(path.join(tmpdir(), 'hud-files-'));
-  try {
-    const names = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'];
-    names.forEach((name, index) => {
-      writeFileSync(path.join(cwd, name), '');
-      utimesSync(path.join(cwd, name), new Date(2026, 0, 1 + index), new Date(2026, 0, 1 + index));
-    });
-    const trackedFiles = [
-      ...names.map((name) => ({ basename: name, fullPath: name, type: 'modified', lineDiff: { added: 1, deleted: 0 } })),
-      { basename: 'outside.ts', fullPath: '../outside.ts', type: 'added' },
-    ];
-    const status = { ...gitStatus, fileStats: { ...gitStatus.fileStats, trackedFiles } };
-    const c = ctx({ gitStatus: status, stdin: { cwd }, config: gitConfig });
-    const files = raw(c, 120).at(-1);
-    assert.equal(plain(files), '~g.ts(+1)  ~f.ts(+1)  ~e.ts(+1)  ~d.ts(+1)  ~c.ts(+1)  ~b.ts(+1)  +2 more  ?3');
-    assert.ok(files.includes(pathToFileURL(path.join(cwd, 'g.ts')).href));
-    assert.ok(!lines(c, 59).some((line) => line.includes('g.ts')));
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+test("the git files line keeps git's order and hides below 60 columns", () => {
+  const cwd = path.join(tmpdir(), 'hud-files');
+  const names = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts'];
+  const trackedFiles = [
+    ...names.map((name) => ({ basename: name, fullPath: name, type: 'modified', lineDiff: { added: 1, deleted: 0 } })),
+    { basename: 'outside.ts', fullPath: '../outside.ts', type: 'added' },
+  ];
+  const status = { ...gitStatus, fileStats: { ...gitStatus.fileStats, trackedFiles } };
+  const c = ctx({ gitStatus: status, stdin: { cwd }, config: gitConfig });
+  const files = raw(c, 120).at(-1);
+  assert.equal(plain(files), '~a.ts(+1)  ~b.ts(+1)  ~c.ts(+1)  ~d.ts(+1)  ~e.ts(+1)  ~f.ts(+1)  +2 more  ?3');
+  assert.ok(files.includes(pathToFileURL(path.join(cwd, 'a.ts')).href));
+  assert.ok(!lines(c, 59).some((line) => line.includes('a.ts')));
 });
 
 test('showSeparators puts a rule before the first activity line, clamped to the width', () => {

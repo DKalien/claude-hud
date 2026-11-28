@@ -1,32 +1,7 @@
-import * as fs from 'node:fs';
-import type { HudConfig } from './config.js';
-import type { MimoSnapshot } from './types.js';
+import type { MimoSnapshot } from './types.ts';
+import { displayLabel } from './utils/sanitize.ts';
 
-const MAX_LABEL_LENGTH = 50;
-
-function sanitizeLabel(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  const sanitized = value
-    .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '')
-    .replace(/\x1B[@-Z\\-_]/g, '')
-    .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
-    .replace(/[؜‎‏‪-‮⁦-⁩⁪-⁯]/g, '')
-    .trim();
-
-  if (!sanitized) {
-    return null;
-  }
-
-  if (sanitized.length <= MAX_LABEL_LENGTH) {
-    return sanitized;
-  }
-
-  return `${sanitized.slice(0, MAX_LABEL_LENGTH - 3)}...`;
-}
+const sanitizeLabel = (value: unknown) => displayLabel(value, 50, '...') || null;
 
 function parseDateValue(value: unknown): Date | null {
   if (typeof value === 'number') {
@@ -65,75 +40,51 @@ function parseBalance(value: unknown): number | null {
   return Math.round(value * 100) / 100;
 }
 
-export function getMimoSnapshot(
-  config: HudConfig,
-  now = Date.now(),
-): MimoSnapshot | null {
-  const snapshotPath = config.display.mimoSnapshotPath;
-  if (!snapshotPath) {
+export function parseMimoSnapshot(value: unknown, freshnessMs: number, now: number): MimoSnapshot | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const parsed = value as Record<string, unknown>;
+  const updatedAt = parseUpdatedAt(parsed.updated_at);
+  if (updatedAt === null) {
     return null;
   }
 
-  try {
-    const raw = fs.readFileSync(snapshotPath, 'utf8');
+  if (now - updatedAt > freshnessMs) {
+    return null;
+  }
 
-    // Touch the file to update access time (signals Claude activity to daemon)
-    try {
-      const now = new Date();
-      fs.utimesSync(snapshotPath, now, now);
-    } catch {
-      // Ignore touch errors
-    }
-
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-
-    const updatedAt = parseUpdatedAt(parsed.updated_at);
-    if (updatedAt === null) {
-      return null;
-    }
-
-    const freshnessMs = config.display.mimoFreshnessMs;
-    if (now - updatedAt > freshnessMs) {
-      return null;
-    }
-
-    const error = sanitizeLabel(parsed.error);
-    if (error) {
-      return {
-        updated_at: parsed.updated_at as string | number,
-        error,
-      };
-    }
-
-    const usedPercentage = parsePercentage(parsed.used_percentage);
-    const balance = parseBalance(parsed.balance);
-    const planName = sanitizeLabel(parsed.plan_name);
-    const usedAmount = sanitizeLabel(parsed.used_amount);
-    const totalAmount = sanitizeLabel(parsed.total_amount);
-    const balanceCurrency = sanitizeLabel(parsed.balance_currency);
-    const expiresAt = parseDateValue(parsed.expires_at);
-
-    if (
-      usedPercentage === null
-      && balance === null
-      && !planName
-      && !error
-    ) {
-      return null;
-    }
-
+  const error = sanitizeLabel(parsed.error);
+  if (error) {
     return {
       updated_at: parsed.updated_at as string | number,
-      plan_name: planName,
-      used_percentage: usedPercentage,
-      used_amount: usedAmount,
-      total_amount: totalAmount,
-      balance,
-      balance_currency: balanceCurrency,
-      expires_at: expiresAt?.toISOString() ?? null,
-      error: null,
+      error,
     };
-  } catch {
+  }
+
+  const usedPercentage = parsePercentage(parsed.used_percentage);
+  const balance = parseBalance(parsed.balance);
+  const planName = sanitizeLabel(parsed.plan_name);
+  const usedAmount = sanitizeLabel(parsed.used_amount);
+  const totalAmount = sanitizeLabel(parsed.total_amount);
+  const balanceCurrency = sanitizeLabel(parsed.balance_currency);
+  const expiresAt = parseDateValue(parsed.expires_at);
+
+  if (
+    usedPercentage === null
+    && balance === null
+    && !planName
+  ) {
     return null;
   }
+
+  return {
+    updated_at: parsed.updated_at as string | number,
+    plan_name: planName,
+    used_percentage: usedPercentage,
+    used_amount: usedAmount,
+    total_amount: totalAmount,
+    balance,
+    balance_currency: balanceCurrency,
+    expires_at: expiresAt?.toISOString() ?? null,
+    error: null,
+  };
 }

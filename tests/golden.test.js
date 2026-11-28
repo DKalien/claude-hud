@@ -1,4 +1,4 @@
-// End-to-end golden output: runs dist/index.js for every case in
+// End-to-end golden output: runs hud.mjs for every case in
 // tests/golden/cases.mjs and compares stdout with tests/golden/expected.txt.
 // Regenerate with `npm run test:update-snapshots`.
 import { test } from 'node:test';
@@ -54,12 +54,16 @@ async function runCase(spec) {
     if (spec.config) {
       const pluginDir = path.join(configDir, 'plugins', 'claude-hud');
       await mkdir(pluginDir, { recursive: true });
-      await writeFile(path.join(pluginDir, 'config.json'), JSON.stringify(spec.config));
+      // Windows takes its default clock from the OS even with LANG set. Pin the cycle for these fixtures.
+      const config = { ...spec.config, display: { hourCycle: 'h23', ...spec.config.display } };
+      await writeFile(path.join(pluginDir, 'config.json'), JSON.stringify(config));
     }
 
     const env = {
       PATH: process.env.PATH,
       HOME: home,
+      USERPROFILE: home,
+      ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }),
       CLAUDE_CONFIG_DIR: configDir,
       LANG: 'en_US.UTF-8',
       LC_ALL: 'en_US.UTF-8',
@@ -71,26 +75,36 @@ async function runCase(spec) {
     };
     if (spec.git) await setUpGit(project, env, spec.git);
 
-    const input = JSON.stringify(spec.stdin)
-      .replaceAll('<PROJECT>', project)
-      .replaceAll('<TRANSCRIPT>', transcript);
+    const input = JSON.stringify(spec.stdin, (_, value) => typeof value === 'string'
+      ? value.replaceAll('<PROJECT>', project).replaceAll('<TRANSCRIPT>', transcript) : value);
 
-    const stdout = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ['--import', freezeTime, path.join(root, 'dist', 'index.js')], {
+    let stdout = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--import', freezeTime, path.join(root, 'hud.mjs')], {
         cwd: project,
         env,
       });
       let out = '';
       let err = '';
-      child.stdout.on('data', (d) => { out += d; });
-      child.stderr.on('data', (d) => { err += d; });
+      child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+      child.stderr.setEncoding('utf8').on('data', (d) => { err += d; });
       child.on('error', reject);
       child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`exit ${code}: ${err}`))));
       child.stdin.end(input);
     });
 
+    if (spec.config?.display?.hourCycle === 'h12') {
+      // Check the actual localized marker and its position (for example, PM or 下午).
+      const reset = new Date(spec.stdin.rate_limits.five_hour.resets_at * 1000);
+      const clock = reset.toLocaleTimeString(process.platform === 'win32' ? undefined : 'en-US', {
+        timeZone: 'UTC', hourCycle: 'h12', hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+      stdout = stdout.replace(clock, '<H12_RESET>');
+    }
     return stdout
+      // Windows emits Unicode file links literally and qualifies root-relative fixtures with a drive.
+      .replace(/\x1b\]8;;(file:[^\x1b\x07]+)/g, (_, uri) => `\x1b]8;;${new URL(uri).href}`)
       .replaceAll(pathToFileURL(base).href, 'file://<BASE>')
+      .replaceAll(pathToFileURL(path.parse(base).root).href, 'file:///')
       .replaceAll(base, '<BASE>')
       .replaceAll('\x1b', '\\e')
       .replaceAll(' ', '<NBSP>')
@@ -114,15 +128,15 @@ async function runAll(limit = 8) {
 
 function parseExpected(text) {
   const map = new Map();
-  for (const block of text.split(/^### /m).slice(1)) {
+  for (const block of text.replaceAll('\r\n', '\n').split(/^### /m).slice(1)) {
     const newline = block.indexOf('\n');
     map.set(block.slice(0, newline), block.slice(newline + 1).replace(/\n+$/, ''));
   }
   return map;
 }
 
-test('golden output', { skip: process.platform === 'win32' }, async (t) => {
-  const outputs = await runAll();
+test('golden output', async (t) => {
+  const outputs = await runAll(process.platform === 'win32' ? 2 : 8);
   const actual = cases.map((c, i) => `### ${c.name}\n${outputs[i]}\n`).join('\n');
   if (update) {
     await writeFile(expectedPath, actual);

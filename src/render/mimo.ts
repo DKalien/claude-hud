@@ -1,6 +1,6 @@
-import type { Frame } from './frame.js';
-import { critical, getQuotaColor, label, quotaBar, RESET } from './colors.js';
-import { barLabel, type LabelAlign } from './labels.js';
+import type { Frame } from './frame.ts';
+import { critical, getQuotaColor, label, quotaBar, RESET } from './colors.ts';
+import { barLabel, type LabelAlign } from './labels.ts';
 
 /** Render the fork-specific MIMO Token Plan snapshot as an orderable HUD element. */
 export function renderMimoLine(f: Frame, align: LabelAlign = {}): string | null {

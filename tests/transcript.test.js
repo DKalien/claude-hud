@@ -7,13 +7,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { addSubagentEfforts, parseTranscript } from '../dist/transcript.js';
-import { TRANSCRIPT_MODEL_MAX_LEN } from '../dist/model-source.js';
+import { addSubagentEfforts, parseTranscript } from '../src/transcript.ts';
+import { TRANSCRIPT_MODEL_MAX_LEN } from '../src/model-source.ts';
 
 const fixture = (name) => fileURLToPath(new URL(name, import.meta.url));
 
 // Saved parser state lands under the home's .claude, so every test gets its own.
-process.env.CLAUDE_CONFIG_DIR = '';
 const home = await mkdtemp(path.join(tmpdir(), 'hud-transcript-home-'));
 test.after(() => rm(home, { recursive: true, force: true }));
 
@@ -96,21 +95,9 @@ test('API request blobs do not replay tool, task, or agent activity, including a
   }
 });
 
-test('single-argument parseTranscript uses an isolated home directory', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'hud-single-argument-'));
-  try {
-    const script = `import { parseTranscript } from ${JSON.stringify(new URL('../dist/transcript.js', import.meta.url).href)};
-      const result = await parseTranscript(${JSON.stringify(fixture('./golden/transcript.jsonl'))});
-      console.log(JSON.stringify(result));`;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
-      encoding: 'utf8', env: { ...process.env, HOME: dir, USERPROFILE: dir, CLAUDE_CONFIG_DIR: '' },
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok(JSON.parse(result.stdout).tools.length > 0);
-    assert.ok((await readdir(path.join(dir, '.claude', 'plugins', 'claude-hud'))).length > 0);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+test('single-argument parseTranscript reads a session without a cursor directory', async () => {
+  const data = await parseTranscript(fixture('./golden/transcript.jsonl'));
+  assert.ok(data.tools.length > 0);
 });
 
 test('parseTranscript reads a realistic session', async () => {
@@ -467,7 +454,7 @@ test('the CLI drops deleted tasks from progress and hides an empty task list', a
       toolUse('u2', 'TaskUpdate', { taskId: '1', status: 'deleted' }),
     ]));
     const render = () => {
-      const result = spawnSync(process.execPath, [fixture('../dist/index.js')], {
+      const result = spawnSync(process.execPath, [fixture('../hud.mjs')], {
         cwd: dir,
         env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
         input: JSON.stringify({ transcript_path: file, cwd: dir }),
@@ -504,6 +491,20 @@ test('MCP errors follow each server\'s latest result and are sanitized and bound
   const many = await parse(Array.from({ length: 70 }, (_, i) => call(String(i), `s${i}`, true)).flat());
   assert.equal(many.mcpErrors.length, 64);
   assert.equal(many.mcpErrors[0], 's6');
+});
+
+test('a rejected MCP call leaves the server\'s error state as it was (#873)', async () => {
+  const rejected = (id, server) => [
+    toolUse(id, `mcp__${server}__run`, {}),
+    toolResult(id, { isError: true, toolUseResult: 'User rejected tool use' }),
+  ];
+  const r = await parse([
+    ...rejected('1', 'example'),
+    toolUse('2', 'mcp__github__run', {}),
+    toolResult('2', { isError: true }),
+    ...rejected('3', 'github'),
+  ]);
+  assert.deepEqual(r.mcpErrors, ['github']);
 });
 
 test('tool targets summarize common tools and only the last 20 tools are kept', async () => {
@@ -551,7 +552,7 @@ test('subagent effort comes from the first assistant record of the subagent tran
     await writeFile(path.join(dir, 'agent-a1.jsonl'), lines({ type: 'assistant', effort: 'max' }));
 
     const r = await parseTranscript(file, dir);
-    await addSubagentEfforts(file, r.agents);
+    await addSubagentEfforts(subagents, r.agents);
     assert.deepEqual(r.agents.map((a) => [a.type, a.agentId, a.effort]), [
       ['known', 'a1', 'medium'],
       ['unreplied', 'a2', undefined],
@@ -624,7 +625,7 @@ test('saved parser state is kept for the 32 most recent transcripts', async () =
       await writeFile(file, JSON.stringify(toolUse('t', 'Read', {})) + '\n');
       await parseTranscript(file, dir);
     }
-    assert.equal((await readdir(path.join(dir, '.claude', 'plugins', 'claude-hud', 'transcript-cursors'))).length, 32);
+    assert.equal((await readdir(path.join(dir, 'transcript-cursors'))).length, 32);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -656,7 +657,7 @@ test('saved state that no longer parses is dropped and the transcript reread', a
     const file = path.join(dir, 'transcript.jsonl');
     await writeFile(file, JSON.stringify(toolUse('t1', 'Read', { file_path: '/a' })) + '\n');
     const { version } = JSON.parse(await readFile(fixture('../package.json'), 'utf8'));
-    const cursors = path.join(dir, '.claude', 'plugins', 'claude-hud', 'transcript-cursors');
+    const cursors = path.join(dir, 'transcript-cursors');
     await parseTranscript(file, dir);
     const cursorFile = path.join(cursors, `${createHash('sha256').update(path.resolve(file)).digest('hex')}.json`);
     const cursor = JSON.parse(await readFile(cursorFile, 'utf8'));

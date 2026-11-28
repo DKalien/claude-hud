@@ -5,7 +5,7 @@ A Claude Code plugin that shows what's happening: context usage, rate limits, ac
 > **Fork**: Maintained by [DKalien](https://github.com/DKalien), based on [jarrodwatts/claude-hud](https://github.com/jarrodwatts/claude-hud), with optional MIMO Token Plan integration.
 
 [![License](https://img.shields.io/github/license/DKalien/claude-hud?v=2)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/DKalien/claude-hud)](https://github.com/jarrodwatts/claude-hud/stargazers)
+[![Stars](https://img.shields.io/github/stars/DKalien/claude-hud)](https://github.com/DKalien/claude-hud/stargazers)
 
 ![Claude HUD in action](claude-hud-preview-5-2.png)
 
@@ -19,10 +19,10 @@ Inside Claude Code, run:
 /plugin marketplace add DKalien/claude-hud
 /plugin install claude-hud
 /reload-plugins
-/claude-hud:setup
+/hud
 ```
 
-`/claude-hud:setup` points your status line at the HUD. Claude Code reloads settings on its own, so the HUD appears right away. To customize it, ask Claude or run `/claude-hud:configure`.
+`/hud` checks your setup and points your status line at the HUD, after asking you. It needs Node.js 22.18 or later; if yours is older, `/hud` finds a newer one on your machine or helps you install one.
 
 <details>
 <summary><strong>Prefer the terminal?</strong></summary>
@@ -32,25 +32,13 @@ claude plugin marketplace add DKalien/claude-hud
 claude plugin install claude-hud@claude-hud
 ```
 
-Then run `/reload-plugins` and `/claude-hud:setup` inside a session.
+Then run `/reload-plugins` and `/hud` inside a session.
 
 </details>
 
-<details>
-<summary><strong>Windows: setup says no JavaScript runtime was found</strong></summary>
+**Updates:** Claude Code doesn't auto-update third-party plugins by default. To turn it on, run `/plugin`, open **Marketplaces**, select **claude-hud**, and choose **Enable auto-update**. Or update by hand with `claude plugin marketplace update claude-hud` and `claude plugin update claude-hud@claude-hud`, then `/reload-plugins`. You don't need to set it up again.
 
-Install Node.js LTS (`winget install OpenJS.NodeJS.LTS`), restart your shell, and run `/claude-hud:setup` again.
-
-</details>
-
-**Updates:** Claude Code doesn't auto-update third-party plugins by default. To turn it on, run `/plugin`, open **Marketplaces**, select **claude-hud**, and choose **Enable auto-update**. If that option isn't there, or updates don't arrive, update by hand from the terminal:
-
-```bash
-claude plugin marketplace update claude-hud
-claude plugin update claude-hud@claude-hud
-```
-
-Then run `/reload-plugins` in any open session. You don't need to run setup again.
+When upgrading from the 0.14 fork, use `/hud` in place of `/claude-hud:setup` and `/claude-hud:configure`. Keep your existing config. Run `/hud` after reloading if the old launcher points to Node 18 or 20, or if you moved the plugin cache with `CLAUDE_CODE_PLUGIN_CACHE_DIR`.
 
 ## What You See
 
@@ -64,7 +52,7 @@ Context █████░░░░░ 45% │ Usage ██░░░░░░░
 - **Line 1**: model, a provider label when one is detected (`Bedrock`, `Vertex`, `MiniMax`), project path, and git branch.
 - **Line 2**: context used (green, then yellow, then red as it fills) and your subscriber rate limits.
 
-Optional lines, which you turn on with `/claude-hud:configure`:
+Optional lines include tools, agents and todos, plus about a hundred other options:
 
 ```
 ◐ Edit: auth.ts | ✓ Read ×3 | ✓ Grep ×2        ← tools
@@ -72,37 +60,22 @@ Optional lines, which you turn on with `/claude-hud:configure`:
 ▸ Fix authentication bug (2/5)                   ← todos
 ```
 
-## How It Works
+## Change It, Fix It, Report It
 
-Claude HUD is a [status line](https://code.claude.com/docs/en/statusline) command. Claude Code runs it with session data on stdin (model, context window, cost, rate limits, prompt cache) and shows what it prints. Some optional elements, such as the tools, agents, and todos lines, also read the session transcript. It needs no separate window or tmux and works in any terminal.
+Ask Claude, or type `/hud` and say what you want: "show tool activity", "use the compact layout", "the HUD is blank", "the context bar looks wrong". Claude looks up the options, shows you a preview, and saves the change once you approve it. `/hud` also undoes the last change, replays the last real render to explain what you see, and, for a real bug, writes a scrubbed report that you read in full before anything is filed.
 
-## Configuration
+Settings live in `~/.claude/plugins/claude-hud/config.json` (under `$CLAUDE_CONFIG_DIR` if set). To turn the HUD off for one session, start Claude Code with `CLAUDE_HUD_DISABLE=1`.
 
-```
-/claude-hud:configure
-```
+### MIMO Token Plan
 
-The guided flow covers layout, activity lines, session info, usage, git, language, and a custom line. It previews the changes before saving and keeps every setting it doesn't ask about.
-
-Everything else lives in `~/.claude/plugins/claude-hud/config.json` (or under `$CLAUDE_CONFIG_DIR`). Invalid values fall back to their defaults.
-
-If several `CLAUDE_CONFIG_DIR`s share one `plugins/` directory, put per-directory settings in `$CLAUDE_CONFIG_DIR/claude-hud.json`. It uses the same shape, only needs the keys it changes, and is layered on top of the shared config:
+Set `display.mimoSnapshotPath` in your user config to the absolute path of the local JSON snapshot, then enable `display.showMimoUsage`. Use `elementOrder` to place the `mimo` line in the expanded layout. The snapshot needs an `updated_at` in Unix seconds, milliseconds, or a date string. It expires after 400000 ms by default. A live render touches the file to signal session activity to the MIMO monitor.
 
 ```json
-{ "display": { "customLine": "Work Team" } }
+{ "updated_at": "2026-11-28T09:00:00Z", "plan_name": "Pro", "used_percentage": 42, "balance": 12.35, "balance_currency": "¥" }
 ```
 
-Labels are available in English (the default), Simplified Chinese (`zh-Hans`, alias `zh`), and Traditional Chinese (`zh-Hant`, alias `zh-TW`).
-
-### MIMO Token Plan (fork-specific)
-
-MIMO usage is opt-in and appears as an orderable line in the expanded layout. Set `display.showMimoUsage` to `true` and `display.mimoSnapshotPath` to a local JSON snapshot written by your MIMO integration. The HUD only reads this file; it does not contact MIMO. Snapshots must include a recent `updated_at` (Unix seconds/milliseconds or a date string). `display.mimoFreshnessMs` defaults to `400000` milliseconds.
-
-```json
-{ "updated_at": "2026-10-18T12:00:00Z", "plan_name": "Pro", "used_percentage": 42, "used_amount": "42", "total_amount": "100", "balance": 12.35, "balance_currency": "¥" }
-```
-
-### Options
+<details>
+<summary>All configuration options</summary>
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -145,7 +118,8 @@ MIMO usage is opt-in and appears as an orderable line in the expanded layout. Se
 | `display.showCost` | boolean | false | Show the session cost Claude Code reports (`cost.total_cost_usd`) |
 | `display.showRoutedCost` | boolean | false | Also show cost for Bedrock and Vertex sessions, which `showCost` hides because they bill through the cloud provider. Requires `showCost` |
 | `display.showDailyCost` | boolean | false | Show today's cumulative spend across sessions as `Today $12.34`, accumulated from the native `cost.total_cost_usd` into a small per-day ledger in the plugin data directory. Resets at local midnight. Independent of `showCost` |
-| `display.showWeeklyCost` | boolean | false | Show spend since the weekly quota window opened as `Week $123.45`, from the same ledger as `showDailyCost`. Subscribers only: needs the 7-day usage window |
+| `display.showWeeklyCost` | boolean | false | Show this week’s spend as `Week $123.45` from the daily cost ledger. `weeklyCostPeriod` sets the start of the week |
+| `display.weeklyCostPeriod` | string | `"quota"` | Follow the seven-day quota window, or choose `monday` through `sunday` to start the week at local midnight, including for API-key users. |
 | `display.showOutputStyle` | boolean | false | Show the current output style as `style: <name>` |
 | `display.showDuration` | boolean | false | Show how long the session has been running, e.g. `⏱️ 5m` |
 | `display.showSpeed` | boolean | false | Show the latest response's output speed `out: 42.1 tok/s` |
@@ -180,6 +154,7 @@ MIMO usage is opt-in and appears as an orderable line in the expanded layout. Se
 | `display.showAuth` | boolean | false | Show the auth method (subscription plan) of the current login as its own segment at the end of the first line, e.g. `Claude Max 20x`. Derived from the `oauthAccount` block in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when the config directory is overridden); shows `API Key` when there is no OAuth login but `ANTHROPIC_API_KEY` is set |
 | `display.showAuthUser` | boolean | false | Show the logged-in account (email local part, falling back to profile display name) next to the auth method |
 | `display.authUserLength` | number | `8` | Maximum characters of the account name to display before truncating with `…`. `0` shows the full name |
+| `display.authUserFullEmail` | boolean | false | Show the full email address with `showAuthUser`. Set `authUserLength` to `0` to display all characters. |
 | `display.showAdvisor` | boolean | false | Inline the model configured via Claude Code's `/advisor` on the project line, e.g. `Advisor: Opus 4.7`. Read from the `advisorModel` field that Claude Code stamps on each assistant transcript record; sanitised and capped at 64 chars before rendering |
 | `display.advisorOverride` | string | `""` | Optional manual override for the displayed advisor label. When non-empty, replaces transcript-driven detection. Also sanitised and capped at 64 chars |
 | `display.showSessionStartDate` | boolean | false | Show the transcript session start timestamp |
@@ -213,99 +188,18 @@ MIMO usage is opt-in and appears as an orderable line in the expanded layout. Se
 
 Colors accept a name (`dim`, `red`, `green`, `yellow`, `magenta`, `cyan`, `brightBlue`, `brightMagenta`), a 256-color number (`0-255`), or hex (`#rrggbb`). `colors.barFilled` and `colors.barEmpty` take a single visible character; wide characters such as emoji may affect bar alignment in some terminals.
 
-### Usage Limits
-
-Usage shows whenever Claude Code sends subscriber `rate_limits`, which is after the first response of a session. API-key, Bedrock, and Vertex sessions have no subscriber limits, so it stays hidden. The 7-day window appears once it passes `display.sevenDayThreshold`:
-
-```
-Context █████░░░░░ 45% │ Usage ██░░░░░░░░ 25% (resets in 1h 30m) | Weekly █████████░ 85% (resets in 1d)
-```
-
-With `display.usagePace`, a window you're using faster than it refills turns amber (on track to end at 90% or more) or red (on track to run out first) and gets a `▲`. Windows under 10% used stay neutral.
-
-**External snapshot.** `display.externalUsagePath` reads a local JSON file. Its windows fill in when stdin has none, and its `balance_label` or `model_scoped` windows (for example a per-model weekly quota) add to stdin's. The file must be absolute and fresher than `display.externalUsageFreshnessMs`:
-
-```json
-{
-  "updated_at": "2026-04-20T12:00:00.000Z",
-  "five_hour": { "used_percentage": 42, "resets_at": "2026-04-20T15:00:00.000Z" },
-  "seven_day": { "used_percentage": 84, "resets_at": "2026-04-27T12:00:00.000Z" },
-  "balance_label": "$12.50",
-  "model_scoped": [{ "display_name": "Fable", "utilization": 89, "resets_at": "2026-04-27T11:00:00Z" }]
-}
-```
-
-`display.externalUsageWritePath` does the reverse: it writes stdin's rate limits to a private `.json` file in an existing directory for other tools to read.
-
-### Cost
-
-`display.showCost` shows Claude Code's own session cost, computed at list price or from your `modelPricing` table. Bedrock and Vertex bill through the cloud provider, so their cost is hidden unless `display.showRoutedCost` is also set.
-
-`display.showDailyCost` adds today's spend across sessions (`Today $12.34`). It is kept in a small ledger in the plugin data directory, resets at local midnight, and counts a session from the first render that sees it. `display.showWeeklyCost` uses the same ledger from the start of the 7-day quota window, so it needs a subscriber session.
-
-### Prompt Cache
-
-`display.showPromptCache` shows when the main conversation's prompt cache goes cold, such as `Cache ⏱ until 14:30`, or `expired`. It shows a clock time rather than a countdown because the status line doesn't repaint between turns, which is exactly when the cache drains; a clock time stays correct however old the render is. `display.showCacheHitRate` shows the share of input tokens read from the cache.
-
-### Jujutsu (jj)
-
-Set `jjStatus.enabled` to `true` to show jj status, such as `jj:(mybookmark*)` or `jj:(wrulwzyw !conflict)`, instead of git in a directory with a `.jj` repository. The HUD runs jj read-only without snapshotting the working copy, so the dirty marker reflects jj's last snapshot. Ahead/behind and file stats are git-only.
-
-### Example
-
-```json
-{
-  "lineLayout": "expanded",
-  "pathLevels": 2,
-  "gitStatus": { "showAheadBehind": true, "showFileStats": true },
-  "display": {
-    "showTools": true,
-    "showAgents": true,
-    "showTodos": true,
-    "showDuration": true,
-    "showCost": true
-  },
-  "colors": { "context": "cyan", "custom": "#FF6600" }
-}
-```
-
-### Auto-Refresh
-
-Claude Code re-runs the status line after each message, `/compact`, a permission or vim mode change, a rate-limit reset, and a prompt-cache expiry. To keep countdowns and durations ticking while a session is idle, add `refreshInterval` (seconds) to the `statusLine` entry in `~/.claude/settings.json`.
-
-**Windows (Git Bash/MSYS2):** Short intervals, especially with several Claude Code sessions open, can leave Git Bash failing with `add_item ... failed, errno 1`. Leave `refreshInterval` unset, or use 30 seconds or more (longer with several sessions). To recover without rebooting, close every Claude Code session and Git Bash window.
-
-### Turning It Off for a Session
-
-```bash
-CLAUDE_HUD_DISABLE=1 claude
-```
-
-Any value other than `0`, `false`, `off`, or `no` blanks the HUD for that session without touching `settings.json`.
+</details>
 
 ## Security
 
-Claude HUD is local-only. It makes no network requests, never reads credentials, and calls no undocumented APIs. It reads Claude Code's stdin, the session transcript, Claude configuration files, and git or jj metadata for the current directory. Its only writes are small state files (output speed and the cost ledger) under `~/.claude/plugins/claude-hud`, with private permissions.
+The HUD's logic runs in a locked-down Node process. Node's permission model blocks it from starting programs, reading your credentials, and writing anywhere but its own data folder. An import fence keeps Node's network modules and globals out of its reach; that fence blocks every way out found so far, and is tested against each one on every change. A small separate file runs the fixed `git`, `jj` and memory commands it needs. The HUD reads Claude Code's stdin, the session transcript, Claude config files, and git or jj metadata for the current directory, and calls no undocumented APIs.
 
 `--extra-cmd` runs a shell command on every refresh and puts its output on the first line. It is ignored unless `CLAUDE_HUD_ALLOW_EXTRA_CMD=1` is set in the HUD's environment. Treat it as arbitrary code execution and never use a command from an untrusted source.
-
-## Troubleshooting
-
-**The HUD doesn't appear.** Send a message, because the status line renders after an interaction. Check that `CLAUDE_HUD_DISABLE` isn't set in your shell. Run `/claude-hud:setup` again if your Node or Bun path changed, for example after an nvm or mise upgrade.
-
-**Config isn't applying.** Check the JSON for syntax errors: an invalid file falls back to the defaults. Check that values are in range; the options table lists them.
-
-**Usage is missing.** Usage needs a Claude subscriber login and appears after the first response. Check `display.showUsage`.
-
-**Git or jj status is missing.** Check that you're inside a repository and that `gitStatus.enabled` (or `jjStatus.enabled` with `jj` on `PATH`) is on.
-
-**An activity line is missing.** Tools, agents, todos, skills, and MCP lines are off by default and only show when there's activity.
 
 ## Requirements
 
 - Claude Code v2.1.260 or later
-- macOS or Linux: Node.js 18+ or Bun
-- Windows: Node.js 18+
+- Node.js 22.18 or later (Bun can start the HUD, which then runs on Node)
 
 ## Development
 

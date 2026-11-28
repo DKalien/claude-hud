@@ -1,14 +1,12 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { createHash } from 'node:crypto';
-import { getHudPluginDir } from './claude-config-dir.js';
-import { createDebug } from './debug.js';
-import type { AgentEntry, SessionTokenUsage, TodoItem, ToolEntry, TranscriptData } from './types.js';
-import { displayLabel, sanitizeDisplayText } from './utils/sanitize.js';
-import { truncateString } from './utils/truncate.js';
-import { sanitizeTranscriptModel } from './model-source.js';
+import { createDebug } from './debug.ts';
+import type { AgentEntry, SessionTokenUsage, TodoItem, ToolEntry, TranscriptData } from './types.ts';
+import { displayLabel, sanitizeDisplayText } from './utils/sanitize.ts';
+import { truncateString } from './utils/truncate.ts';
+import { sanitizeTranscriptModel } from './model-source.ts';
 
 const debug = createDebug('transcript');
 
@@ -314,10 +312,13 @@ class Parser {
       tool.status = block.is_error ? 'error' : 'completed';
       tool.endTime = at;
       const server = mcpServer(tool.name);
-      if (server && block.is_error) {
+      // A call the user declined at the permission prompt is an error result too, but it says
+      // nothing about the server, so it leaves the server's state as it was.
+      const rejected = (entry.toolUseResult as unknown) === 'User rejected tool use';
+      if (server && block.is_error && !rejected) {
         this.mcpErrors.add(server);
         cap(this.mcpErrors, MCP_ERRORS_MAX);
-      } else if (server) {
+      } else if (server && !block.is_error) {
         this.mcpErrors.delete(server);
       }
     }
@@ -488,9 +489,9 @@ function getHudVersion(): string {
   return hudVersion;
 }
 
-function cursorPath(homeDir: string, transcriptPath: string): string {
+function cursorPath(dataDir: string, transcriptPath: string): string {
   const key = createHash('sha256').update(path.resolve(transcriptPath)).digest('hex');
-  return path.join(getHudPluginDir(homeDir), 'transcript-cursors', `${key}.json`);
+  return path.join(dataDir, 'transcript-cursors', `${key}.json`);
 }
 
 function readCursor(file: string): Cursor | null {
@@ -600,7 +601,7 @@ async function parseFrom(
   return parser.finish();
 }
 
-export async function parseTranscript(transcriptPath: string, homeDir: string = os.homedir()): Promise<TranscriptData> {
+export async function parseTranscript(transcriptPath: string, dataDir?: string): Promise<TranscriptData> {
   let file: fs.promises.FileHandle;
   try {
     // Checked before opening, which would block on a pipe.
@@ -610,8 +611,10 @@ export async function parseTranscript(transcriptPath: string, homeDir: string = 
     return emptyTranscript();
   }
   try {
+    // Standalone callers can parse without granting a directory for cursor state.
+    if (dataDir === undefined) return await parseFrom(file, new Parser(), 0, () => {});
     const stat = await file.stat();
-    const cursorFile = cursorPath(homeDir, transcriptPath);
+    const cursorFile = cursorPath(dataDir, transcriptPath);
     const save = (parser: Parser, offset: number): void =>
       writeCursor(cursorFile, { version: getHudVersion(), ino: stat.ino, offset, state: parser.save() });
     const cursor = readCursor(cursorFile);
@@ -635,9 +638,9 @@ export async function parseTranscript(transcriptPath: string, homeDir: string = 
 const AGENT_ID = /^[\w-]{1,64}$/;
 
 /** A subagent's effort, from the first assistant record of `<session>/subagents/agent-<id>.jsonl`. */
-async function subagentEffort(transcriptPath: string, agentId: string): Promise<string | undefined> {
+async function subagentEffort(subagentsDir: string, agentId: string): Promise<string | undefined> {
   if (!AGENT_ID.test(agentId)) return undefined;
-  const file = path.join(path.dirname(transcriptPath), path.basename(transcriptPath, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`);
+  const file = path.join(subagentsDir, `agent-${agentId}.jsonl`);
   try {
     // Checked before opening, which would block on a pipe.
     if (!(await fs.promises.stat(file)).isFile()) return undefined;
@@ -665,8 +668,8 @@ async function subagentEffort(transcriptPath: string, agentId: string): Promise<
 }
 
 /** Sets each agent's effort in place; agents without a known id or first reply stay without one. */
-export async function addSubagentEfforts(transcriptPath: string, agents: AgentEntry[]): Promise<void> {
+export async function addSubagentEfforts(subagentsDir: string, agents: AgentEntry[]): Promise<void> {
   await Promise.all(agents.map(async (agent) => {
-    if (agent.agentId) agent.effort = await subagentEffort(transcriptPath, agent.agentId);
+    if (agent.agentId) agent.effort = await subagentEffort(subagentsDir, agent.agentId);
   }));
 }
