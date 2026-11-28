@@ -4,9 +4,22 @@ All notable changes to Claude HUD will be documented in this file.
 
 ## [Unreleased]
 
+## [0.15.5-fork.1] - 2026-11-28
+
 ### Changed
+
 - 完整同步上游 `5fc08cb`（0.15.5）。运行时升级到 Node.js 22.18+，安装与配置统一使用 `/hud`。
 - MIMO 快照通过用户配置指定的文件采集，展开布局保留 MIMO 排序与 Context 行内压缩次数。
+- `display.weeklyCostPeriod` 支持按本地日历周统计费用，`display.authUserFullEmail` 可选显示完整账号邮箱。
+
+### Fixed
+
+- Windows 上的中文路径可以从状态栏打开。启动器也能从 `CLAUDE_CODE_PLUGIN_CACHE_DIR` 指定的插件目录加载 HUD。
+- 拒绝一次 MCP 工具调用后，HUD 会正确显示服务器状态。`projectLineOrder` 中列出的片段会按指定顺序相邻显示。
+
+### 升级
+
+从 0.14 分支升级可以沿用原有配置。如果旧启动器指向 Node.js 18 或 20，或你移动过插件缓存，更新插件并执行 `/reload-plugins` 后，运行一次 `/hud` 刷新启动器。
 
 ## [0.15.5] - 2026-11-23
 
